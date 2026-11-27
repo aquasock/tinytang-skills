@@ -1,0 +1,7 @@
+# name              expect  iverilog arguments (relative to this file)
+fifo                PASS    tb_fifo.v fifo.v
+fifo_mut_full       FAIL    -DMUTANT_FULL tb_fifo.v fifo.v
+fifo_mut_read       FAIL    -DMUTANT_READ tb_fifo.v fifo.v
+# gate level: the same bench against yosys' synthesized netlist
+%synth              fifo    fifo.v
+fifo_gate           PASS    -DGATE tb_fifo.v @OUT@/fifo_syn.v @CELLS_SIM@

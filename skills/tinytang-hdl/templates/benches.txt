@@ -1,0 +1,11 @@
+# name                 expect  iverilog arguments (relative to this file)
+link                   PASS    tb_tinytang_link.v tinytang_link.v
+link_mut_sample        FAIL    -DMUTANT_SAMPLE tb_tinytang_link.v tinytang_link.v
+link_mut_len           FAIL    -DMUTANT_LEN tb_tinytang_link.v tinytang_link.v
+%synth                 tinytang_link    tinytang_link.v
+link_gate              PASS    -DGATE tb_tinytang_link.v @OUT@/tinytang_link_syn.v @CELLS_SIM@
+demo                   PASS    tb_link_demo.v link_demo_top.v tinytang_link.v
+# yosys has no simulation models for Gowin block RAM (DPB, SDPB, DPX9B...), so
+# the gate run maps RAM to logic; build.sh --synth-only checks the real mapping.
+%synth                 link_demo_top    link_demo_top.v tinytang_link.v | -nobram
+demo_gate              PASS    tb_link_demo.v @OUT@/link_demo_top_syn.v @CELLS_SIM@

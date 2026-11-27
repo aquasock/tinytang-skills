@@ -1,0 +1,134 @@
+// Sipeed Tang Console 138K (GW5AST-LV138PG484A) -- pin reference for TinyTang cores.
+//
+// COPY ONLY THE LINES YOUR TOP-LEVEL USES.  tinytang-build's build.sh fails on
+// any constraint that matches nothing (nextpnr only logs "Info: Cell X not
+// found" and would otherwise leave a pin floating), so this whole file will not
+// build as-is.  Port names here are suggestions; rename freely, but rename
+// both the IO_LOC and the IO_PORT line.
+//
+// Verified against designs that ran on the board: TinyTang's desktop core
+// (clock, button, HDMI, link UART, I2C, PMODs, SDRAM header) and TinyVCMI's
+// DDR3 controller (DDR3).
+
+// ---------------------------------------------------------------- clock
+// 50 MHz oscillator.  SDC: create_clock -name sys_clk -period 20 [get_ports {sys_clk}]
+IO_LOC  "sys_clk" V22;
+IO_PORT "sys_clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+
+// ---------------------------------------------------------------- button
+// Active low, needs the pull-up.
+IO_LOC  "s1" AB13;
+IO_PORT "s1" IO_TYPE=LVCMOS33 PULL_MODE=UP BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------- HDMI (TMDS)
+// Drive from OSER10 + ELVDS_OBUF (see tinytang-hdl SKILL.md, "HDMI").  Listing
+// both _p and _n is required: the _n lines pin the pair, and nothing is driven
+// on them directly.
+IO_LOC  "tmds_clk_p"  G15;
+IO_LOC  "tmds_clk_n"  G16;
+IO_LOC  "tmds_d_p[0]" J14;
+IO_LOC  "tmds_d_n[0]" H14;
+IO_LOC  "tmds_d_p[1]" J15;
+IO_LOC  "tmds_d_n[1]" H15;
+IO_LOC  "tmds_d_p[2]" K17;
+IO_LOC  "tmds_d_n[2]" J17;
+IO_PORT "tmds_clk_p"  IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_clk_n"  IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_d_p[0]" IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_d_n[0]" IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_d_p[1]" IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_d_n[1]" IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_d_p[2]" IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+IO_PORT "tmds_d_n[2]" IO_TYPE=LVCMOS33D PULL_MODE=NONE;
+
+// ---------------------------------------------------------------- TinyTang link UART
+// To the BL616's UART1 (two-wire) or the FT2232's second channel, /dev/ttyUSB1
+// (one-wire).  2 Mbaud 8N1.  Names are from the FPGA's side: uart_rx is an
+// input, uart_tx an output.  The pull-up keeps RX idle-high when nothing drives it.
+IO_LOC  "uart_rx" V14;
+IO_LOC  "uart_tx" U15;
+IO_PORT "uart_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "uart_tx" IO_TYPE=LVCMOS33;
+
+// ---------------------------------------------------------------- USB-A port 1 (FPGA pins, no PHY)
+// The dock's populated USB-A port goes straight to the FPGA: D+ H13, D- G13,
+// with 15 kOhm pull-downs on the dock.  TinyTang cores use it as an I2C bus
+// (SDA = D+, SCL = D-, open drain: assign sda = drive_low ? 1'b0 : 1'bz) for a
+// Wii Classic controller through a Wii-to-USB-A adapter, and a DS3231 RTC at
+// 0x68.  Port 2 (M15/M16) is not connected on a stock dock.
+IO_LOC  "usb1_dp" H13;
+IO_LOC  "usb1_dn" G13;
+IO_PORT "usb1_dp" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "usb1_dn" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+
+// ---------------------------------------------------------------- PMOD sockets
+IO_LOC  "pmod0[0]" V18;
+IO_LOC  "pmod0[1]" V19;
+IO_LOC  "pmod0[2]" G21;
+IO_LOC  "pmod0[3]" G22;
+IO_LOC  "pmod0[4]" F18;
+IO_LOC  "pmod0[5]" E18;
+IO_LOC  "pmod0[6]" C22;
+IO_LOC  "pmod0[7]" B22;
+IO_LOC  "pmod1[0]" W19;
+IO_LOC  "pmod1[1]" W20;
+IO_LOC  "pmod1[2]" F19;
+IO_LOC  "pmod1[3]" F20;
+IO_LOC  "pmod1[4]" E22;
+IO_LOC  "pmod1[5]" D22;
+IO_LOC  "pmod1[6]" E21;
+IO_LOC  "pmod1[7]" D21;
+IO_PORT "pmod0[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod0[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+IO_PORT "pmod1[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8 BANK_VCCIO=3.3;
+
+// ---------------------------------------------------------------- SDRAM module header (MiSTer-style, 16-bit)
+// The dock's 2x20 headers are SDRAM connectors, NOT Raspberry Pi headers.
+// These are the pins TinyTang's desktop core uses for the SDRAM0 module.
+IO_LOC "sdram_dq[0]"  E14;  IO_LOC "sdram_dq[1]"  E13;  IO_LOC "sdram_dq[2]"  C15;  IO_LOC "sdram_dq[3]"  C14;
+IO_LOC "sdram_dq[4]"  B13;  IO_LOC "sdram_dq[5]"  C13;  IO_LOC "sdram_dq[6]"  A14;  IO_LOC "sdram_dq[7]"  A13;
+IO_LOC "sdram_dq[8]"  B21;  IO_LOC "sdram_dq[9]"  A21;  IO_LOC "sdram_dq[10]" B20;  IO_LOC "sdram_dq[11]" A20;
+IO_LOC "sdram_dq[12]" A15;  IO_LOC "sdram_dq[13]" A16;  IO_LOC "sdram_dq[14]" B15;  IO_LOC "sdram_dq[15]" B16;
+IO_LOC "sdram_a[0]"  D19;  IO_LOC "sdram_a[1]"  E19;  IO_LOC "sdram_a[2]"  C19;  IO_LOC "sdram_a[3]"  C18;
+IO_LOC "sdram_a[4]"  E16;  IO_LOC "sdram_a[5]"  D15;  IO_LOC "sdram_a[6]"  D14;  IO_LOC "sdram_a[7]"  A19;
+IO_LOC "sdram_a[8]"  A18;  IO_LOC "sdram_a[9]"  C17;  IO_LOC "sdram_a[10]" D20;  IO_LOC "sdram_a[11]" D17;
+IO_LOC "sdram_a[12]" B18;
+IO_LOC "sdram_ba[0]" F15;  IO_LOC "sdram_ba[1]" C20;
+IO_LOC "sdram_dqm[0]" F14; IO_LOC "sdram_dqm[1]" F13;
+IO_LOC "sdram_clk"   B17;
+IO_LOC "sdram_we_n"  D16;  IO_LOC "sdram_ras_n" F16;  IO_LOC "sdram_cas_n" E17;  IO_LOC "sdram_cs_n" F21;
+// IO_PORT for each of the above: IO_TYPE=LVCMOS33
+
+// ---------------------------------------------------------------- onboard DDR3 (1 GiB, 2 x H5TQ4G63EFR x16)
+// Hard to use: needs the DDRDLL, DQS, IDES8/OSER8 primitives and training.  The
+// open flow can do it (TinyVCMI's fpga/ddr3_ctrl is a working controller);
+// don't start a DDR3 controller from scratch inside another project.
+// All pins: IO_TYPE=SSTL15 (SSTL15D for ck/dqs) PULL_MODE=NONE DRIVE=8 BANK_VCCIO=1.5
+//   ck_p L3 (pair L3,K3)  reset_n L6  cke K6  odt M2  cs P4  ras L5  cas L4  we M5
+//   ba[2:0] M6 P2 P5
+//   a[15:0] R1 D1 K1 K4 H3 L1 H5 J5 J1 G3 H2 J2 J4 G2 K2 M1   (a15 first)
+//   dqs0_p Y3  dm0 AA4  dq[7:0]   AB1 AB5 AB2 AA1 V4  AA5 AB3 Y4  (dq7 first)
+//   dqs1_p V9  dm1 V7   dq[15:8]  Y9  AB6 W9  AB8 Y7  AB7 Y8  AA8
+//   dqs2_p W6  dm2 T6   dq[23:16] T5  V5  T4  Y6  R4  U6  R6  U5
+//   dqs3_p R3  dm3 W1   dq[31:24] Y2  U1  V2  U2  U3  T1  Y1  W2
+
+// ---------------------------------------------------------------- PLL / divider sites
+// The GW5AST has a few PLLs and only one CLKDIV on the global network in this
+// flow.  Placements known to work with HDMI (INS_LOC uses the instance path):
+//   INS_LOC "pll_27.pll"       PLL_R[1];   // 50 MHz -> 27 MHz reference
+//   INS_LOC "pll_hdmi.pll"     PLL_R[3];   // 27 MHz -> TMDS bit clock
+//   INS_LOC "pll_sys.pll"      PLL_R[0];   // a third PLL for the core
+//   INS_LOC "div5"              RIGHTSIDE[4];   // CLKDIV /5 -> pixel clock
