@@ -184,6 +184,15 @@ logic built on it.
   `tinytang_link.v` does for `DIV`.
 - Run `verilator --lint-only -Wall` and fix every warning, with blackboxed
   primitives (`tinytang-sim`, §6).
+- **Switching a shared port between masters: drain first.** When a memory
+  port moves from one client to another (a self-test to the CPU, one master
+  to the next), wait until every read the old client issued has returned.
+  Reads still in the controller otherwise come back to the new client, and an
+  arbiter that routes returns by a tag FIFO pops tags it never pushed and
+  stays out of step for good. It looks harmless until a second reader shares
+  the port; then each gets the other's data (TinyExult DDR3-006). Count reads
+  taken against words returned, register the count's terms, and switch only
+  at zero.
 
 ## 8. Flow for a new core
 

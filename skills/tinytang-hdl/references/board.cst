@@ -116,6 +116,12 @@ IO_LOC "sdram_we_n"  D16;  IO_LOC "sdram_ras_n" F16;  IO_LOC "sdram_cas_n" E17; 
 // Hard to use: needs the DDRDLL, DQS, IDES8/OSER8 primitives and training.  The
 // open flow can do it (TinyVCMI's fpga/ddr3_ctrl is a working controller);
 // don't start a DDR3 controller from scratch inside another project.
+// Its ctrl_glue up to TinyVCMI v0.2.0 hands the controller from the built-in
+// memory test to the CPU's port while the test still has reads in flight;
+// their words then reach ddr3_arb untagged and the CPU and video receive each
+// other's data for good (TinyExult DDR3-006).  Stop the test (0x3C 0x20)
+// before the hand-over (0x3C 0x50), or take TinyExult's ctrl_glue, which
+// drains the test's reads before it switches.
 // All pins: IO_TYPE=SSTL15 (SSTL15D for ck/dqs) PULL_MODE=NONE DRIVE=8 BANK_VCCIO=1.5
 //   ck_p L3 (pair L3,K3)  reset_n L6  cke K6  odt M2  cs P4  ras L5  cas L4  we M5
 //   ba[2:0] M6 P2 P5

@@ -56,6 +56,19 @@ bench does not test what it claims, and `run_benches.sh` reports it. Good
 mutants are off-by-one bounds, swapped pointers, a dropped enable, and an
 inverted handshake. Plant them where a real bug would go.
 
+**A bug found on the board becomes a bench and a mutant.** Before fixing it,
+add the bench case that provokes it (the timing or state the board was in)
+and keep the old behaviour as a mutant. The mutant must fail and the fix
+must pass. That proves both the diagnosis and the fix. TinyExult's DDR3
+hand-over race was confirmed this way: a bench that hands over in the middle
+of a read pass, with the old immediate switch as `MUT_HAND`, failed on the
+arbiter's own "a word returned with no read open" check.
+
+A mutant that trips `$fatal` or an assertion exits non-zero under Verilator
+(it reports `$stop`). In a `set -e` script that aborts the run instead of
+counting as the expected failure: run mutants with `|| true` and judge them
+by their log.
+
 ## 3. Run a regression
 
 ```bash

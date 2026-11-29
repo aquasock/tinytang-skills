@@ -38,6 +38,14 @@ python3 ../tinytang-build/scripts/timing_check.py build/nextpnr.log --sdc top.sd
 - **Without the patched chipdb, LUT1–3 paths are untimed.** Every Fmax you read
   is then optimistic, sometimes by 40%. Use the patched chipdb (see
   tinytang-build) before trusting any number.
+- **Check which nextpnr actually ran.** A project's own build or sweep script
+  may pick its nextpnr from its own environment file and fall back to an
+  unpatched build with only a warning. That happened in TinyExult: a full
+  eight-seed sweep closed every clock with 4 to 17% margin, then had to be
+  redone because `NEXTPNR_HIMBAECHEL` pointed at the plain fork. The patched
+  build keeps `genfix/chipdb.bba` beside the binary; if it is not there, or
+  the log warns, rerun with `NEXTPNR_HIMBAECHEL` set to the patched binary
+  before reading any number.
 
 ## 2. Find the path
 

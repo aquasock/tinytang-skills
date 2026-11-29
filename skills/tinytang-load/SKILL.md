@@ -16,6 +16,13 @@ runs is chosen **at cold power-up**, and that choice decides how you load:
 - The two modes cannot run together. Switching means unplugging **both**
   cables and powering up again. Pulling the power cable from a running board
   changes nothing, because the OTG cable keeps it powered.
+- The board can fall from two-wire into one-wire **by itself**: a core that
+  hangs and floods the link UART (TinyExult saw an AE350 program stuck
+  printing one byte at 5 Mbaud) made the TinyTang console disappear and the
+  FT2232 enumerate, with nobody touching the cables. A remote power-cycle for
+  unattended work needs the two-wire order: every contact open for a second,
+  then ground and VBUS only for about 10 s while the board boots, then the
+  data pair. The console is back about 20 s later.
 - Check which mode you are in before doing anything:
   `lsusb | grep -E "ffff:5454|0403:6010"`. If neither shows, the board is off
   or the cable is charge-only.
@@ -100,6 +107,7 @@ bash $S/load_onewire.sh build/mycore.fs        # 3 tries, needs "DONE" from open
 | one-wire: no `DONE` | cold board, a bad cable or hub | power-cycle (both cables out), retry, use a direct port |
 | one-wire: `DONE` but nothing on HDMI | a clock or PLL problem in the design | check `build.sh`'s clock gate and the PLL lock; re-run `timing_check.py` |
 | works warm, fails after a cold start | marginal timing or an init/reset bug | re-check timing with a seed sweep; test from cold before calling it done |
+| two-wire console vanishes and the FT2232 appears, nobody touched the board | a hung core flooding the link can drop the board into one-wire on its own | cold power-up in the two-wire order (below); then find the hang, it is real |
 
 **Warm and cold behave differently.** A design that only works after several
 loads, or only after the board has been on for a while, has a real bug: a
