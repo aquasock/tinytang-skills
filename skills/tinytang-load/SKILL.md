@@ -107,7 +107,44 @@ bash $S/load_onewire.sh build/mycore.fs        # 3 tries, needs "DONE" from open
 | one-wire: no `DONE` | cold board, a bad cable or hub | power-cycle (both cables out), retry, use a direct port |
 | one-wire: `DONE` but nothing on HDMI | a clock or PLL problem in the design | check `build.sh`'s clock gate and the PLL lock; re-run `timing_check.py` |
 | works warm, fails after a cold start | marginal timing or an init/reset bug | re-check timing with a seed sweep; test from cold before calling it done |
+| a core's diagnostics never answer: the probe reads the same repeating frame (`aa 00 04 7f ...`) instead | the BL616 link is in a bad state after the board was handled or bumped | reboot the board in two-wire mode, then retry; it is not the image |
 | two-wire console vanishes and the FT2232 appears, nobody touched the board | a hung core flooding the link can drop the board into one-wire on its own | cold power-up in the two-wire order (below); then find the hang, it is real |
+
+**Checking the picture with a USB HDMI capture card.** Capturing
+`/dev/video0` turns "the picture looks right" into a number. Use the card's
+raw YUYV mode: MJPEG adds artefacts of its own. Watch for these traps:
+
+- **Make sure the card has locked.** After a new bitstream, or when the core
+  restarts its video, the card can take several seconds to lock. Until then it
+  delivers black frames and its own "No Video" screen. TinyExult's first
+  capture of a new image was nothing but those, and the fault counter read
+  the card's text as faults. A checker must compare against content it knows
+  the test screen has, such as each colour bar's expected colour, so that a
+  capture with no signal fails outright.
+- **Look for whole wrong areas, not only spikes.** A spike or blob counter
+  misses a whole wrong palette entry: a full ramp step or bar of the wrong
+  colour looks like legitimate content. Compare each step's colour with its
+  neighbours (or with the known palette), and report only the step that
+  deviates most, since one wrong step also skews its neighbours' averages.
+- **Prove the checker both ways.** Keep one capture known to be faulty and
+  one known to be clean, and check that the checker flags the first and passes
+  the second before trusting a new verdict.
+- **Record the sound too.** These capture cards also present the HDMI audio
+  as a USB audio device (`arecord -l` lists it; 48 kHz stereo). Play a known
+  tone, record it, and check the pitch, a steady level in every 100 ms window,
+  and no run of exact digital zero. Trim to the tone itself, because the
+  recording starts before the tone and outlasts it.
+
+  A core's own FIFO counters cannot see this kind of loss. TinyExult had
+  seeds that showed zero underruns and a perfect picture, yet their HDMI
+  audio cut out about every half second. The ear caught it, and the
+  recording measured it.
+
+**Script the whole board gate.** One command should run, unattended: upload
+with read-back, bring-up, each picture check and the audio check. Give it a
+clear pass/fail per step. At two minutes a seed, screening many seeds is
+cheap, and every candidate gets exactly the same test. Leave the operator's
+own look and listen as the last step, not the only one.
 
 **Warm and cold behave differently.** A design that only works after several
 loads, or only after the board has been on for a while, has a real bug: a

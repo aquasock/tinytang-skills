@@ -64,6 +64,18 @@ hand-over race was confirmed this way: a bench that hands over in the middle
 of a read pass, with the old immediate switch as `MUT_HAND`, failed on the
 arbiter's own "a word returned with no read open" check.
 
+**A hold fix can be proved in simulation too.** A zero-delay simulator shows
+no hold race. Model the board's skew instead: under a define, clock the RAMs
+(or whatever block the clock reaches late) from a delayed copy of the clock,
+`assign #1 ram_clk = clk;`. Keep the old launch as a mutant. Then:
+- the fixed design must pass with the skew;
+- the mutant must pass without it, which shows it really is the old design;
+- the mutant must fail with it.
+
+In TinyExult's video bench the old launch failed at once under 1 ns of skew:
+each RAM took an address that had already moved on, so every pixel came out
+as its neighbour's.
+
 A mutant that trips `$fatal` or an assertion exits non-zero under Verilator
 (it reports `$stop`). In a `set -e` script that aborts the run instead of
 counting as the expected failure: run mutants with `|| true` and judge them
@@ -72,7 +84,7 @@ by their log.
 ## 3. Run a regression
 
 ```bash
-bash scripts/run_benches.sh tb/benches.txt [-o build/sim] [-t 120] [-k name]
+bash scripts/run_benches.sh tb/benches.txt [-o build/sim] [-t 120] [-k name] [-j N]
 ```
 
 ```
@@ -85,6 +97,23 @@ fifo_gate       PASS    -DGATE tb_fifo.v @OUT@/fifo_syn.v @CELLS_SIM@
 
 Exit 0 only when every row matched. Run it before every build, and keep the
 manifest in the repo.
+
+**Keep a regression short enough to run during development.** A rough
+budget is 10 to 25 minutes of wall time, and never longer than a seed sweep.
+`run_benches.sh` runs the bench rows in parallel, one simulator each, `-j` at a
+time (the CPU count by default). It runs the `%synth` rows first, in order,
+because gate-level rows depend on them. Do the same in a project's own bench
+script.
+TinyExult's video bench runs nine full 720p frames, about 25 minutes for each
+passing case in Icarus. Run one after another, its cases took 94 minutes; in
+parallel, the same script took 28 minutes, even while a seed sweep shared the
+machine.
+If a single case is still too long, test fewer frames per case before
+cutting cases.
+
+Do not edit a shell script while it is running. Bash reads a script as it
+executes, so an edit can change what the running copy does next. Wait for the
+run to finish.
 
 ## 4. Gate-level simulation (sim vs synthesis)
 

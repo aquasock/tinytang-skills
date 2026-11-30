@@ -2,7 +2,10 @@
 # Run a manifest of self-checking Icarus Verilog benches and compare each
 # verdict with its expectation.
 #
-#   run_benches.sh <manifest> [-o build/sim] [-t seconds] [-k name-substring]
+#   run_benches.sh <manifest> [-o build/sim] [-t seconds] [-k name-substring] [-j jobs]
+#
+# Bench rows run in parallel, -j at a time (default: the CPU count), after
+# every %synth row has run in order; results print in manifest order.
 #
 # Manifest: one bench per line, paths relative to the manifest's directory:
 #
@@ -32,23 +35,51 @@ set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$here/../../tinytang-build/scripts/env.sh" ]] && source "$here/../../tinytang-build/scripts/env.sh" >/dev/null 2>&1 || true
 
-manifest="" out="build/sim" limit=120 only=""
+manifest="" out="build/sim" limit=120 only="" jobs=$(nproc 2>/dev/null || echo 4)
 while [[ $# -gt 0 ]]; do
     case "$1" in
         -o) out=$2; shift 2 ;;
         -t) limit=$2; shift 2 ;;
         -k) only=$2; shift 2 ;;
+        -j) jobs=$2; shift 2 ;;
         -h|--help) awk 'NR>1 && !/^#/{exit} NR>1{sub(/^# ?/,""); print}' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) manifest=$1; shift ;;
     esac
 done
-[[ -f "$manifest" ]] || { echo "usage: run_benches.sh <manifest> [-o dir] [-t sec] [-k name]" >&2; exit 2; }
+[[ -f "$manifest" ]] || { echo "usage: run_benches.sh <manifest> [-o dir] [-t sec] [-k name] [-j jobs]" >&2; exit 2; }
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "run_benches.sh: -j wants a positive count" >&2; exit 2; }
 command -v iverilog >/dev/null || { echo "iverilog not found (oss-cad-suite)" >&2; exit 2; }
 mdir="$(cd "$(dirname "$manifest")" && pwd)"
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 
 cells_sim="$(yosys-config --datdir 2>/dev/null)/gowin/cells_sim.v"
 pass=0 bad=0
+
+# One bench row: compile, run, and write its one-line verdict to $out/$name.verdict
+# ("ok ..." or "BAD ..."), so rows can run in parallel and still report in order.
+run_row() {
+    local name=$1 expect=$2 args=$3 log="$out/$1.log" got v
+    # shellcheck disable=SC2086
+    if ! (cd "$mdir" && iverilog -g2012 -Wall -Wno-timescale -o "$out/$name.vvp" $args) >"$log" 2>&1; then
+        v="  BAD   $name: does not compile (see $log)"
+    else
+        (cd "$mdir" && timeout "$limit" vvp -n "$out/$name.vvp") >>"$log" 2>&1 || true
+        got=$(grep -m1 -oE "^RESULT: (PASS|FAIL)" "$log" | cut -d' ' -f2 || true)
+        if [[ -z "$got" ]]; then
+            v="  BAD   $name: no RESULT line (hung past ${limit}s or ended early; see $log)"
+        elif [[ "$got" == "$expect" ]]; then
+            v=$(printf '  ok    %-28s %s%s' "$name" "$got" "$([[ $expect == FAIL ]] && echo ' (mutant caught)')")
+        elif [[ "$expect" == FAIL ]]; then
+            v="  BAD   $name: mutant PASSED, the bench does not detect this bug"
+        else
+            v="  BAD   $name: FAIL"$'\n'"$(grep -m5 -iE "error|mismatch|expected|fail" "$log" | sed 's/^/        /')"
+        fi
+    fi
+    printf '%s\n' "$v" >"$out/$name.verdict"
+}
+
+# Pass 1, in order: the %synth rows, which gate-level rows below depend on.
+rows=()
 while read -r name expect args; do
     [[ -z "$name" || "$name" == \#* ]] && continue
     args="${args%%#*}"
@@ -64,26 +95,24 @@ while read -r name expect args; do
         fi
         continue
     fi
-    args="${args//@OUT@/$out}"; args="${args//@CELLS_SIM@/$cells_sim}"
     [[ -n "$only" && "$name" != *"$only"* ]] && continue
     [[ "$expect" == PASS || "$expect" == FAIL ]] || { echo "  ????  $name: expect must be PASS or FAIL" >&2; bad=$((bad + 1)); continue; }
-    log="$out/$name.log"
-    # shellcheck disable=SC2086
-    if ! (cd "$mdir" && iverilog -g2012 -Wall -Wno-timescale -o "$out/$name.vvp" $args) >"$log" 2>&1; then
-        echo "  BAD   $name: does not compile (see $log)"; bad=$((bad + 1)); continue
-    fi
-    (cd "$mdir" && timeout "$limit" vvp -n "$out/$name.vvp") >>"$log" 2>&1 || true
-    got=$(grep -m1 -oE "^RESULT: (PASS|FAIL)" "$log" | cut -d' ' -f2 || true)
-    if [[ -z "$got" ]]; then
-        echo "  BAD   $name: no RESULT line (hung past ${limit}s or ended early; see $log)"; bad=$((bad + 1))
-    elif [[ "$got" == "$expect" ]]; then
-        printf '  ok    %-28s %s%s\n' "$name" "$got" "$([[ $expect == FAIL ]] && echo ' (mutant caught)')"
-        pass=$((pass + 1))
-    elif [[ "$expect" == FAIL ]]; then
-        echo "  BAD   $name: mutant PASSED, the bench does not detect this bug"; bad=$((bad + 1))
-    else
-        echo "  BAD   $name: FAIL"; grep -m5 -iE "error|mismatch|expected|fail" "$log" | sed 's/^/        /'; bad=$((bad + 1))
-    fi
+    args="${args//@OUT@/$out}"; args="${args//@CELLS_SIM@/$cells_sim}"
+    rows+=("$name"$'\t'"$expect"$'\t'"$args")
 done <"$manifest"
+
+# Pass 2: the bench rows, -j at a time.
+for row in "${rows[@]}"; do
+    IFS=$'\t' read -r name expect args <<<"$row"
+    rm -f "$out/$name.verdict"
+    while (( $(jobs -rp | wc -l) >= jobs )); do wait -n || true; done
+    run_row "$name" "$expect" "$args" &
+done
+wait || true
+for row in "${rows[@]}"; do
+    name=${row%%$'\t'*}
+    if [[ -f "$out/$name.verdict" ]]; then cat "$out/$name.verdict"; else echo "  BAD   $name: no verdict"; fi
+    if grep -q '^  ok ' "$out/$name.verdict" 2>/dev/null; then pass=$((pass + 1)); else bad=$((bad + 1)); fi
+done
 echo "sim: $pass ok, $bad bad"
 [[ $bad -eq 0 ]]

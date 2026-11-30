@@ -46,6 +46,29 @@ python3 ../tinytang-build/scripts/timing_check.py build/nextpnr.log --sdc top.sd
   build keeps `genfix/chipdb.bba` beside the binary; if it is not there, or
   the log warns, rerun with `NEXTPNR_HIMBAECHEL` set to the patched binary
   before reading any number.
+- **A warning is not enough: make the script refuse.** The note above did not
+  stop it happening again. Four TinyExult sweeps later, three more sweeps
+  (x4 to x6) ran on the fallback, and their images were deployed for a day.
+  Those sweeps reported every clock closing on all 12 seeds. Fully timed,
+  the next sweep closed `pclk` on 4 of 12 seeds and the bus clock on none,
+  at 52–66 MHz against 75: a real failure the fallback had hidden.
+  It was caught only because the numbers looked too good. A sweep's stderr
+  is not kept, and the log does not name the binary. A build or sweep script
+  must exit non-zero when its nextpnr is not the patched build. An
+  environment variable that "should be set" is not a gate.
+- **Recognise an untimed sweep from its numbers.** Compare each clock's
+  post-route Fmax with the previous sweep's before believing a new result.
+  These are the signatures of an unpatched timer:
+  - every clock improves at once, including domains the change never
+    touched;
+  - a clock's Fmax repeats to the hundredth across different placements and
+    netlists (TinyExult's 400 MHz `mclk` read 1242.24 MHz on two sweeps,
+    against 761 to 798 MHz fully timed), because its real worst path is no
+    longer seen;
+  - the seed pass rate jumps from a few seeds to all of them.
+
+  Untimed paths are not reported as failures, so an unpatched image may still
+  hide real setup or hold violations.
 
 ## 2. Find the path
 
@@ -62,6 +85,13 @@ the split:
 - **Routing-dominated** (routing > 60%): the endpoints are far apart, or one
   driver has high fanout. Seeds help a little; floorplanning-style RTL changes
   help a lot.
+- **Half-cycle paths are not in the summary.** nextpnr prints the worst path
+  per clock pair. A path from one edge of a clock to the other edge of the
+  same clock (into or out of a `DFFN`) never appears as its own line. Its
+  Fmax figure says nothing about the half period such a path actually has.
+  Time those paths yourself from a `--post-route` dump of routed delays.
+  Include block-RAM input pins as endpoints: TinyExult's dump tool skipped
+  them at first, so the `DFFN` → RAM hop went unchecked.
 - **Cross-domain** paths are listed separately. nextpnr does not treat them as
   pass/fail, so they will not fail the build. Every one must end in a
   synchronizer or an async FIFO. Check this by hand.
@@ -114,6 +144,60 @@ Cell names in the report are synthesized names, e.g.
 dedicated routing: a fabric-derived clock, or a PLL output forced onto general
 routing. Fix the clock, not the data path. `clock_check.py` in tinytang-build
 catches most of them.
+
+When the clock cannot be fixed, fix the data path. On the GW5AST-138 the
+HDMI PLL's outputs reach no global clock from any `PLL_R` site TinyExult
+tried, so the 74.25 MHz pixel clock runs on general routing. It arrives at
+block RAMs 0.75 to 1.5 ns after the flops that feed them. Launched on the
+same rising edge, a RAM input changes before the RAM has taken its old value.
+On the board this showed as:
+
+- one-pixel faults in a line buffer;
+- whole palette entries holding one bit of the entry written before them.
+
+**On a clock with this much skew, the hold count does not choose the seed:
+the board does.** TinyExult swept 36 seeds of one design, fully timed. Every
+seed had at least one hold violation on the pixel clock, and the one seed
+with none failed setup. The counts predicted nothing on the board in either
+direction:
+
+- A seed whose only violation was flop to flop broke the picture: -0.09 ns
+  from bit 3 to bit 4 of the line buffer's write pointer, through the carry
+  chain, with 1.07 ns of skew between two flops in the same tile. Write
+  address bit 4 slipped, and the whole picture broke into 32-pixel blocks
+  from the wrong place. The report had named exactly that bit.
+- Seeds with 13 and 15 violations passed every board check.
+- A seed with one violation, on a reset release that cannot matter, lost
+  its HDMI audio packets while its picture was perfect.
+
+So read each violation and judge it (a counter's carry is fatal; a reset
+release usually is not), but accept an image only by measuring it on the
+board: picture **and** sound, with checks proved against a known-bad and a
+known-good capture (tinytang-load). Then fix the clock (below).
+
+The registers that raced were not the RTL's at all. Yosys had inserted them
+at the RAM pins to emulate read-first behaviour: the hold reports named
+`..._mem.0.0_DIA_7_DFF_Q`. Read the source cell of a RAM hold violation in
+the netlist before deciding which register to fix.
+
+The fix is in RTL: launch every block-RAM input on that clock (write enable,
+write address, write data and read address) from an **instantiated `DFFN`**
+on the same clock. Also mark the memory `(* no_rw_check *)` so that Yosys puts
+nothing between those registers and the RAM (tinytang-hdl §7). The RAM still takes on edge N+1 what was
+computed on edge N, so nothing changes cycle for cycle. Each input then holds
+for half a period after the RAM's edge, about 6.7 ns at 74.25 MHz, against
+1.5 ns of skew. The cost is the other half: the path into the `DFFN` gets
+half a period of setup.
+
+On the board this removed the RAM races: no seed of 36 had a RAM hold, and
+every seed's picture passed except the one with the write-pointer race. It
+does nothing for flop-to-flop paths on the same skewed clock, such as a
+counter's carry into its next bit or the HDMI transmitter's audio packets.
+The data-path fix is a stopgap. The real fix is to get the clock onto the
+global network. In this nextpnr fork a PLL output reaches it only through a
+"clock-plane" wire that the chip database links to that PLL output
+(`globals.cc`, `is_pll_plane_wire`), so check which PLL sites have one
+before choosing where to place a PLL.
 
 ## 4. SDC for this flow
 

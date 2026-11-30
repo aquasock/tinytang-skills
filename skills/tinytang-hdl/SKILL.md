@@ -118,11 +118,27 @@ Rules:
   you need a pixel clock and a 5x clock, take both from one PLL's
   `CLKOUT0`/`CLKOUT1` (the table above), not from a `CLKDIV`.
 - Never clock flops from LUT logic, a counter bit or `negedge`. Use a clock
-  enable instead. `build.sh` refuses a LUT-driven clock.
+  enable instead. `build.sh` refuses a LUT-driven clock. There is one
+  exception: a falling-edge register on a real clock net, which must be an
+  instantiated `DFFN` (§7, block RAM on a general-routed clock).
 - Hold each clock domain in reset until `lock`, then release it synchronously
   a few cycles later:
   `always @(posedge pix or negedge lock) if (!lock) r <= 4'hf; else r <= r >> 1;`
   `wire pix_rst = r[0];`
+- That generator is the only place for an asynchronous reset. **Every other
+  register resets synchronously** from the generator's output
+  (`always @(posedge clk) if (rst) ...`). nextpnr times an asynchronous clear
+  or preset as a combinational path through the register, from the reset
+  source onward. One such register on a bus therefore puts the reset
+  generator at the head of the bus clock's critical path:
+  - TinyVCMI's bus clock went from 68.9 MHz to 83–95 MHz when it switched to
+    synchronous resets.
+  - TinyExult's bus clock then fell back to 52–66 MHz, against 75 MHz, when a
+    copied audio unit brought `always @(posedge clk or negedge resetn)` with
+    it.
+
+  Check RTL copied from another core for this; the netlist shows it as
+  `DFFCE`/`DFFPE` cells.
 - Cross domains only through a 2-flop synchronizer (single bits) or an async
   FIFO with Gray pointers (buses). Never sample a multi-bit bus directly.
 
@@ -193,6 +209,53 @@ logic built on it.
   the port; then each gets the other's data (TinyExult DDR3-006). Count reads
   taken against words returned, register the count's terms, and switch only
   at zero.
+- **Block RAM on a general-routed clock: launch its inputs on the falling
+  edge.** This applies when a clock cannot reach the global network, such as
+  the 720p pixel clock (tinytang-timing §3, hold violations). Pass every
+  input of every block RAM on it through a falling-edge register: write
+  enable, address and data, and read address. Instantiate `DFFN` per bit.
+  Do not write `always @(negedge clk)`: Yosys can fold an enable or reset into
+  it and build a rising-edge flop behind a LUT1 that inverts the clock on
+  fabric routing.
+  ```verilog
+  module negff #(parameter integer W = 1) (input wire clk,
+      input wire [W-1:0] d, output wire [W-1:0] q);
+  `ifdef YOSYS
+      genvar i;
+      generate for (i = 0; i < W; i = i + 1) begin : b
+          DFFN ff (.CLK(clk), .D(d[i]), .Q(q[i]));
+      end endgenerate
+  `else
+      reg [W-1:0] r = {W{1'b0}};
+      always @(negedge clk) r <= d;
+      assign q = r;
+  `endif
+  endmodule
+  ```
+  Compute the inputs on the rising edge as before and feed them to `negff`.
+  The RAM block uses only `negff`'s outputs. Behaviour is unchanged cycle for
+  cycle.
+
+  **Also mark the memory `(* no_rw_check *)`.** When a RAM is read and
+  written on the same clock, Yosys emulates Verilog's read-first behaviour
+  across the two ports by delaying every write one clock. It does that
+  through rising-edge registers inserted right at the RAM's data, address and
+  write-enable pins. Those registers come after `negff`, so they bring the
+  race back. In TinyExult they were the registers that raced all along: the
+  hold reports named `odd_mem.0.0_DIA_7_DFF_Q` and `pal_mem.0.0_DI_19_DFF_Q`,
+  which are Yosys's, not the RTL's. `no_rw_check` says a same-address
+  read/write collision may return either value, so Yosys adds nothing. Only
+  use it where that is true: a line buffer never reads the half it is
+  writing, and a palette read colliding with a write is one pixel of old or
+  new colour.
+  ```verilog
+  (* no_rw_check *)
+  reg [23:0] line_mem [0:2047];
+  ```
+  **Check the netlist, not the RTL:** every RAM data, address and enable pin
+  should be driven straight by a `DFFN`, with no `DFF` in between. Each
+  `DFFN`'s `CLK` should come straight from the clock net with no LUT, and the
+  block-RAM cell count should be the same as before.
 
 ## 8. Flow for a new core
 
