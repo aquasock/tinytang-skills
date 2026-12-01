@@ -25,7 +25,9 @@ out="$(realpath -m "${1:?usage: build_patched_chipdb.sh <out-dir>}")"
 fork="${NEXTPNR_SRC:?set NEXTPNR_SRC to the nextpnr fork checkout}"
 build="${NEXTPNR_BUILD:?set NEXTPNR_BUILD to the fork build dir}"
 apicula="${APICULA_FORK:?set APICULA_FORK}"
-py="${PYTHON3:-${OSS_CAD_SUITE:-$HOME/oss-cad-suite}/py3bin/python3}"
+[[ -n ${OSS_CAD_SUITE:-} ]] || {
+    echo "set OSS_CAD_SUITE, or source scripts/env.sh first" >&2; exit 2; }
+py="${PYTHON3:-$OSS_CAD_SUITE/py3bin/python3}"
 src="$fork/himbaechel/uarch/gowin"
 installed="$build/share/himbaechel/gowin/chipdb-GW5AST-138C.bin"
 [[ -f "$installed" ]] || { echo "no installed chipdb at $installed" >&2; exit 2; }
