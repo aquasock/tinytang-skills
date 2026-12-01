@@ -30,31 +30,49 @@ environment variables:
 
 | Variable | Default | What |
 |---|---|---|
-| `OSS_CAD_SUITE` | `~/oss-cad-suite` | yosys, python, iverilog, openFPGALoader |
-| `NEXTPNR_HIMBAECHEL` | `~/tools/nextpnr-gw5ast/nextpnr-himbaechel` | fork binary; chipdb must be at `share/himbaechel/gowin/` beside it |
-| `APICULA_FORK` | `~/tools/apicula` | fork checkout containing `apycula/GW5AST-138C.msgpack.xz` |
-| `PYDEPS` | `~/tools/pydeps` | extra Python packages (`msgspec`) |
+| `TANG_TOOLS` | `<project>/toolchain` | the toolchain root; everything below sits in it |
+| `OSS_CAD_SUITE` | `$TANG_TOOLS/oss-cad-suite` | yosys, python, iverilog, openFPGALoader |
+| `NEXTPNR_HIMBAECHEL` | `$TANG_TOOLS/nextpnr-gw5ast/nextpnr-himbaechel` | fork binary; chipdb must be at `share/himbaechel/gowin/` beside it |
+| `APICULA_FORK` | the fork checkout beside the project | containing `apycula/GW5AST-138C.msgpack.xz` |
+| `PYDEPS` | `$TANG_TOOLS/pydeps` | extra Python packages (`msgspec`) |
 
-Missing pieces? Install them like this. Keep everything out of `/tmp`, because
-it is wiped on reboot.
+**Put the toolchain inside the project, not in a home directory.** A home
+directory is outside version control: a machine migration, a backup or a
+reinstall silently loses it, and scripts that default there keep working for
+months and then break all at once for everyone. Keep `toolchain/` beside the
+project and gitignore it (it is large and machine-local), or point `TANG_TOOLS`
+somewhere shared by several projects — but name it from the project's own
+location, so a moved checkout still resolves:
+
+```bash
+tang_tools=${TANG_TOOLS:-$(cd -- "$(git -C "$(dirname "${BASH_SOURCE[0]}")" \
+    rev-parse --show-toplevel)/../Tang-Build/toolchain" && pwd)}
+```
+
+Resolve from the repository root with `git rev-parse --show-toplevel` rather
+than counting `../` from the script, or a script two directories deep silently
+resolves one level short.
+
+Missing pieces? Install them like this, with `TANG_TOOLS` set to the directory
+chosen above. Keep everything out of `/tmp`, because it is wiped on reboot.
 
 ```bash
 # yosys and friends
 curl -sL $(curl -s https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest \
-  | grep -o 'https://[^"]*linux-x64[^"]*\.tgz' | head -1) | tar xz -C ~
+  | grep -o 'https://[^"]*linux-x64[^"]*\.tgz' | head -1) | tar xz -C "$TANG_TOOLS"
 # the forks
-mkdir -p ~/tools && cd ~/tools
+mkdir -p "$TANG_TOOLS" && cd "$TANG_TOOLS"
 git clone -b epic/gw5ast138c https://github.com/aquasock/apicula.git
 git clone -b epic/gw5ast138c https://github.com/aquasock/nextpnr.git nextpnr-src
-pip install --target ~/tools/pydeps msgspec
+pip install --target "$TANG_TOOLS/pydeps" msgspec
 # device database (needs Gowin IDE 1.9.11.03 installed once, for its data files)
-cd ~/tools/apicula && GOWINHOME=/path/to/gowin PYTHONPATH=. python3 -m apycula.chipdb_builder \
+cd "$TANG_TOOLS/apicula" && GOWINHOME=/path/to/gowin PYTHONPATH=. python3 -m apycula.chipdb_builder \
     GW5AST-138C -o apycula/GW5AST-138C.msgpack.xz
 # nextpnr (PYTHONPATH must be EXPORTED: the chipdb is generated from apicula at build time)
-export PYTHONPATH=~/tools/apicula
-cmake -S ~/tools/nextpnr-src -B ~/tools/nextpnr-gw5ast -DARCH=himbaechel -DHIMBAECHEL_UARCH=gowin \
+export PYTHONPATH="$TANG_TOOLS/apicula"
+cmake -S "$TANG_TOOLS/nextpnr-src" -B "$TANG_TOOLS/nextpnr-gw5ast" -DARCH=himbaechel -DHIMBAECHEL_UARCH=gowin \
     -DHIMBAECHEL_GOWIN_DEVICES=GW5AST-138C -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=python3
-make -C ~/tools/nextpnr-gw5ast nextpnr-himbaechel -j$(nproc)
+make -C "$TANG_TOOLS/nextpnr-gw5ast" nextpnr-himbaechel -j$(nproc)
 ```
 
 cmake must print `Enabled Himbachel-Gowin devices: GW5AST-138C`. If it does
@@ -71,9 +89,10 @@ One real design reported "100 MHz PASS". With the arcs present it was 53–60 MH
 Build a patched copy once:
 
 ```bash
-NEXTPNR_SRC=~/tools/nextpnr-src NEXTPNR_BUILD=~/tools/nextpnr-gw5ast APICULA_FORK=~/tools/apicula \
-    bash scripts/build_patched_chipdb.sh ~/tools/nextpnr-gw5ast-arcs
-export NEXTPNR_HIMBAECHEL=~/tools/nextpnr-gw5ast-arcs/nextpnr-himbaechel
+NEXTPNR_SRC="$TANG_TOOLS/nextpnr-src" NEXTPNR_BUILD="$TANG_TOOLS/nextpnr-gw5ast" \
+    APICULA_FORK="$TANG_TOOLS/apicula" \
+    bash scripts/build_patched_chipdb.sh "$TANG_TOOLS/nextpnr-gw5ast-arcs"
+export NEXTPNR_HIMBAECHEL="$TANG_TOOLS/nextpnr-gw5ast-arcs/nextpnr-himbaechel"
 ```
 
 The script first proves that the unpatched generator reproduces your installed
