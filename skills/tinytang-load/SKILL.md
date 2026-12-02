@@ -16,6 +16,11 @@ runs is chosen **at cold power-up**, and that choice decides how you load:
 - The two modes cannot run together. Switching means unplugging **both**
   cables and powering up again. Pulling the power cable from a running board
   changes nothing, because the OTG cable keeps it powered.
+- Use the USB-C socket **labelled MCU**, not the one labelled FPGA. MCU is the
+  FT2232 bridge and carries both JTAG and the USB-UART; the FPGA socket is bare
+  pins, and nothing enumerates on it unless the loaded design implements a USB
+  core. A host that sees no device on the FPGA socket has not found a board
+  fault.
 - The board can fall from two-wire into one-wire **by itself**: a core that
   hangs and floods the link UART (TinyExult saw an AE350 program stuck
   printing one byte at 5 Mbaud) made the TinyTang console disappear and the
@@ -82,7 +87,9 @@ bash $S/load_onewire.sh build/mycore.fs        # 3 tries, needs "DONE" from open
 
 - Uses `openFPGALoader -c ft2232 <file.fs>` from oss-cad-suite (sourced from
   `tinytang-build/scripts/env.sh`). `openFPGALoader -c ft2232 --detect` should
-  report idcode `0x0001081b` (GW5AST-138).
+  report idcode `0x0001081b` (GW5AST-138). `-b tangmega138k` is the board name
+  Sipeed's examples use and is the portable form; `-c ft2232` selects the same
+  cable explicitly.
 - It takes the **`.fs`**. The `.bin` is TinyTang's packing and fails here.
 - There is no shell, SD card or overlay: the image runs alone. This is the
   fastest build-load-measure loop, and the one to use when a measurement
@@ -106,6 +113,7 @@ bash $S/load_onewire.sh build/mycore.fs        # 3 tries, needs "DONE" from open
 | loaded, `fpga: no answer` | core has no link, a wrong UART pin or baud, or a core held in reset | see `tinytang-hdl`; check the core's ID reply in simulation |
 | one-wire: no `DONE` | cold board, a bad cable or hub | power-cycle (both cables out), retry, use a direct port |
 | one-wire: `DONE` but nothing on HDMI | a clock or PLL problem in the design | check `build.sh`'s clock gate and the PLL lock; re-run `timing_check.py` |
+| one-wire: `--detect` works but the UART silently delivers nothing after several loads | the FT2232's USB-UART wedges after roughly every other flash; JTAG is unaffected | unplug and replug the **MCU** cable, then re-run the probe. Do not rebuild or blame the image until you have |
 | works warm, fails after a cold start | marginal timing or an init/reset bug | re-check timing with a seed sweep; test from cold before calling it done |
 | a core's diagnostics never answer: the probe reads the same repeating frame (`aa 00 04 7f ...`) instead | the BL616 link is in a bad state after the board was handled or bumped | reboot the board in two-wire mode, then retry; it is not the image |
 | two-wire console vanishes and the FT2232 appears, nobody touched the board | a hung core flooding the link can drop the board into one-wire on its own | cold power-up in the two-wire order (below); then find the hang, it is real |

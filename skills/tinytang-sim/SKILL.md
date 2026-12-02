@@ -140,6 +140,30 @@ BSRAM fails with "Unknown module type". Pass `-nobram` to that synthesis:
 The `%synth` step uses `-noiopads`: a block's netlist must not contain
 IBUF/OBUF pads (they also crash Icarus 12's code generator).
 
+### When the board disagrees with the bench
+
+The `%synth` row only compares two simulations. When the board misbehaves and
+the bench passes with the same inputs, do not guess: record the real stimulus
+and replay it.
+
+1. **Record** every input the design sees on the board, with a cycle stamp, as
+   the design runs (a small ring buffer in fabric, dumped over the link when
+   the fault fires).
+2. **Replay** the same sequence into the RTL and into the `%synth` netlist, and
+   report the **first cycle where they differ**. That cycle names the block
+   that synthesis changed, and it is usually earlier than the cycle you saw
+   fail.
+3. **Hash stages** on the board: send a checksum of each pipeline stage over
+   the link every N frames. Compare the stage hashes with the replayed run to
+   find the first stage that diverges, which is cheaper than one probe per
+   signal and works when the design is too full to route more debug taps.
+
+A mismatch that survives an identical replay is a synthesis change, not a
+stimulus problem, so fix it in the RTL idiom the synthesiser mis-reads rather
+than by adding registers around the symptom. Conversely, if the replay does
+not reproduce the fault, the missed input is the bug: reset ordering, an
+uninitialised reg, or something arriving from another clock domain.
+
 ## 5. Clocks, PLLs and Gowin primitives
 
 - **Do not simulate PLLs.** Keep all PLL, CLKDIV and OSER10 instances in one
